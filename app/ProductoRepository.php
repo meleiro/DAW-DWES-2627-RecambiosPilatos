@@ -177,17 +177,34 @@ public function listar(array $f, int $tam = 5): array
     /** EJ04 · Recuperar un producto por su identificador o devolver null. */
     public function buscar(int $id): ?array
     {
-        // EJ04:INICIO
+        $sql = "
+            SELECT
+              id,
+              referencia,
+              nombre,
+              descripcion,
+              precio,
+              stock,
+              categoria_id,
+              activo
+            FROM productos
+        WHERE id = :id
+        ";
 
-        // TODO EJ04.1: Preparar SELECT ... WHERE id = :id.
-        // TODO EJ04.2: Ejecutar con el identificador validado.
-        // TODO EJ04.3: Usar fetch() y convertir false en null.
+        $st = $this->pdo->prepare($sql);
 
-        throw new Pendiente(
-            'EJ04: Buscar producto por ID con fetch y devolver null si falta.'
-        );
+        $st->bindValue(':id', $id, PDO::PARAM_INT);
 
-        // EJ04:FIN
+        $st->execute();
+
+        $producto = $st->fetch();
+
+        return $producto === false ? null : $producto;
+
+
+
+
+      
     }
 
     /**
