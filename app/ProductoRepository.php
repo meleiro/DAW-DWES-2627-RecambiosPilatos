@@ -215,18 +215,77 @@ public function listar(array $f, int $tam = 5): array
      */
     public function guardar(?int $id, array $d): int
     {
-        // EJ05:INICIO
+        $parametros = [
+            'referencia' => $d['referencia'],
+            'nombre' => $d['nombre'],
+            'descripcion' => $d['descripcion'],
+            'precio' => $d['precio'],
+            'stock' => $d['stock'],
+            'categoria_id' => $d['categoria_id'],
+            'activo' => $d['activo'] ? 'true' : 'false',
+        ];
 
-        // TODO EJ05.1: INSERT si $id es null; UPDATE en caso contrario.
-        // TODO EJ05.2: Usar parámetros, nunca concatenar valores de $_POST.
-        // TODO EJ05.3: Utilizar RETURNING id (propio de PostgreSQL).
-        // TODO EJ05.4: Comprobar el caso de identificador inexistente.
+        if ($id === null){
+            $sql = "
+                INSERT INTO productos (
+                   referencia,
+                   nombre,
+                   descripcion,
+                   precio,
+                   stock,
+                   categoria_id,
+                   activo
+                   )
+                   VALUES (
+                      :referencia,
+                      :nombre,
+                      :descripcion,
+                      :precio,
+                      :stock,
+                      :categoria_id,
+                      :activo                      
+                 )
+                 RETURNING id
 
-        throw new Pendiente(
-            'EJ05: Implementar INSERT/UPDATE de productos con RETURNING id.'
-        );
 
-        // EJ05:FIN
+            ";   
+
+
+
+        } else {
+            $sql = "UPDATE productos SET
+                     referencia = :referencia,
+                     nombre = :nombre,
+                     descripcion = :descripcion,
+                     precio = :precio,
+                     stock = :stock,
+                     categoria_id = :categoria_id,
+                     activo = :activo
+                     WHERE id = :id
+                     RETURNING id";
+
+                     $parametros['id'] = $id;   
+
+
+        }
+
+        $st = $this->pdo->prepare($sql);
+
+        $st->execute($parametros);
+
+        $idGuardado = $st->fetchColumn();
+
+        if ($idGuardado === false){
+            throw new ErrorHttp(
+                404,
+                'Producto inexistente.'
+            );
+        }
+
+        return (int) $idGuardado;
+
+
+
     }
 
     /**
