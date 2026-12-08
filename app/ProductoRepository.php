@@ -294,17 +294,18 @@ public function listar(array $f, int $tam = 5): array
      */
     public function borrar(int $id, bool $logico): bool
     {
-        // EJ06:INICIO
+        $sql = $logico 
+               ? 'UPDATE productos SET activo= FALSE WHERE id = :id'
+               : 'DELETE FROM productos WHERE id = :id';
+        
+        $st = $this->pdo->prepare($sql);
 
-        // TODO EJ06.1: Elegir UPDATE o DELETE según $logico.
-        // TODO EJ06.2: Preparar la sentencia y enlazar :id.
-        // TODO EJ06.3: Devolver true si rowCount() > 0.
-        // Si hay pedidos relacionados, PostgreSQL impedirá el DELETE físico.
+        $st->bindValue(':id', $id, PDO::PARAM_INT);
 
-        throw new Pendiente(
-            'EJ06: Baja lógica o DELETE y comprobación de rowCount.'
-        );
+        $st->execute();
 
-        // EJ06:FIN
+        return $st->rowCount() === 1;
+
+
     }
 }

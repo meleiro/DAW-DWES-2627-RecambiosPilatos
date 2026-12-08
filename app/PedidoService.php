@@ -94,14 +94,67 @@ final class PedidoService
     {
         // EJ09:INICIO
 
-        // TODO EJ09.1: Validar cantidades y agrupar productos repetidos.
-        // TODO EJ09.2: Iniciar una transacción con beginTransaction().
-        // TODO EJ09.3: Insertar cabecera y obtener ID con RETURNING id.
-        // TODO EJ09.4: Leer productos con FOR UPDATE y verificar 'activo'.
-        // TODO EJ09.5: Descontar stock con condición stock >= cantidad.
-        // TODO EJ09.6: Insertar líneas, sumar céntimos y actualizar total.
-        // TODO EJ09.7: commit() si todo sale bien; rollBack() ante un error.
-        // Los precios se leen de PostgreSQL, nunca de $_POST.
+        // TODO EJ09.1 — Validar y agrupar las líneas antes de abrir la transacción.
+        // - Revisa case 'pedido_form' de public/index.php: cada línea contiene
+        //   producto_id y cantidad. El cliente llega como identificador.
+        // - Comprueba que hay entre 1 y 5 líneas y que cada una es un array.
+        // - Usa entero() para validar IDs positivos y cantidades de 1 a 1000.
+        // - Crea un array asociativo cuya clave sea el ID del producto y cuyo
+        //   valor sea la suma de las cantidades solicitadas para ese producto.
+        // - Rechaza una cantidad acumulada superior a 1000 por producto.
+        // - Ordena los IDs numéricamente con ksort() para bloquear las filas
+        //   siempre en el mismo orden y reducir el riesgo de interbloqueos.
+        // - Si un dato no es válido, lanza ErrorValidacion con su motivo.
+
+        // TODO EJ09.2 — Abrir una transacción.
+        // - Utiliza beginTransaction() y un bloque try/catch que abarque
+        //   todas las operaciones de escritura y la confirmación final.
+        // - Si alguna línea falla, no debe quedar ninguna parte del pedido.
+
+        // TODO EJ09.3 — Insertar la cabecera.
+        // - Consulta la tabla pedidos del script SQL: cliente_id es obligatorio;
+        //   fecha, estado pendiente y total inicial tienen valores por defecto.
+        // - Prepara un INSERT con marcador para cliente_id y RETURNING id.
+        // - Ejecuta y recupera el ID con fetchColumn(); comprueba que existe.
+        // - Conserva ese ID para relacionar todas las líneas con la cabecera.
+
+        // TODO EJ09.4 — Preparar las consultas de productos y líneas.
+        // - Antes del bucle, prepara un SELECT por ID que recupere precio,
+        //   stock y activo. Añade FOR UPDATE para bloquear el producto.
+        // - Prepara también un UPDATE de stock y un INSERT de lineas_pedido.
+        // - Reutiliza las tres sentencias preparadas en cada iteración.
+        // - Recorre el array agrupado. Ejecuta el SELECT y usa fetch().
+        // - Rechaza productos inexistentes, inactivos (usa booleano()) o
+        //   con existencias insuficientes. Cierra el cursor si es necesario.
+
+        // TODO EJ09.5 — Descontar existencias de forma segura.
+        // - Resta la cantidad solicitada al stock del producto identificado.
+        // - Añade a WHERE la condición de stock suficiente y producto activo.
+        // - Usa marcadores distintos para valores repetidos en PDO nativo.
+        // - Comprueba que rowCount() devuelve 1; si no, aborta el pedido.
+
+        // TODO EJ09.6 — Guardar las líneas y calcular el total.
+        // - Cada línea requiere pedido_id, producto_id, cantidad y
+        //   precio_unitario. Usa el precio leído de PostgreSQL, no de $_POST.
+        // - Inicializa un acumulador de céntimos antes del bucle.
+        // - Usa centimos() para convertir el precio y multiplica por cantidad.
+        // - Suma al acumulador sin utilizar float; respeta NUMERIC(12,2)
+        //   (máximo 9999999999.99 euros) para el total del pedido.
+        // - Tras el bucle, usa decimal() y actualiza total de la cabecera
+        //   con una sentencia preparada que incluya WHERE id = :id.
+
+        // TODO EJ09.7 — Confirmar o deshacer todas las operaciones.
+        // - Si todo es correcto, commit() y devuelve el ID como entero.
+        // - En catch (Throwable), comprueba inTransaction(), ejecuta
+        //   rollBack() si procede y relanza la excepción original.
+        // - No confirmes cada línea por separado: el pedido es atómico.
+
+        // PRUEBAS (base de pruebas):
+        // 1. Pedido con dos productos válidos: total, líneas y stock correctos.
+        // 2. Mismo producto repetido: una línea con la cantidad acumulada.
+        // 3. Segunda línea sin stock: no queda cabecera, línea ni descuento.
+        // 4. Producto inactivo o ID inexistente: rechazo sin cambios.
+        // Retira la excepción Pendiente cuando implementes todos los pasos.
 
         throw new Pendiente(
             'EJ09: Registrar cabecera, líneas y stock en una transacción atómica.'
@@ -118,12 +171,47 @@ final class PedidoService
     {
         // EJ10:INICIO
 
-        // TODO EJ10.1: Iniciar transacción y bloquear pedido FOR UPDATE.
-        // TODO EJ10.2: Comprobar las transiciones de estado permitidas.
-        // TODO EJ10.3: Si se cancela, devolver stock de todas las líneas.
-        // TODO EJ10.4: Actualizar el estado y confirmar la transacción.
-        // TODO EJ10.5: rollBack() si falla alguna operación.
-        // No permitir una segunda cancelación ni cancelar un enviado.
+        // TODO EJ10.1 — Abrir la transacción y leer el estado actual.
+        // - Valida que el ID sea positivo y el nuevo estado pertenezca a ESTADOS.
+        // - Inicia beginTransaction() y protege las operaciones con try/catch.
+        // - Prepara un SELECT de estado por ID con FOR UPDATE.
+        // - Usa fetchColumn(); si devuelve false, lanza ErrorHttp 404.
+        // - El bloqueo impide que dos peticiones cancelen a la vez el pedido.
+
+        // TODO EJ10.2 — Definir las transiciones permitidas.
+        // - Construye un array asociativo de estado actual a destinos válidos:
+        //   pendiente  -> preparando, cancelado
+        //   preparando -> enviado, cancelado
+        //   enviado    -> entregado
+        //   entregado y cancelado -> ninguno.
+        // - Comprueba la transición con in_array() en modo estricto.
+        // - Lanza ErrorValidacion si no está permitida, incluso si se repite
+        //   el mismo estado. No se cancela un pedido enviado o entregado.
+
+        // TODO EJ10.3 — Reponer existencias si el destino es cancelado.
+        // - Solo entra en este paso después de validar la transición.
+        // - Recupera las líneas de ese pedido, agrupadas por producto_id,
+        //   sumando cantidad y ordenando por producto_id.
+        // - Prepara un UPDATE que incremente stock por la cantidad recuperada.
+        // - Reutiliza la sentencia para cada producto; comprueba rowCount().
+        // - Repón también productos dados de baja: el histórico se conserva.
+        // - No borres líneas ni cambies su precio histórico o el total.
+
+        // TODO EJ10.4 — Actualizar el estado y confirmar.
+        // - Prepara UPDATE pedidos SET estado ... con WHERE por ID.
+        // - Enlaza el nuevo estado y el identificador, ejecuta y confirma.
+        // - La firma es void: no devuelvas el ID ni un booleano.
+
+        // TODO EJ10.5 — Gestionar cualquier fallo.
+        // - Captura Throwable, comprueba inTransaction(), ejecuta rollBack()
+        //   y relanza el error. La reposición y el estado son indivisibles.
+
+        // PRUEBAS (base de pruebas):
+        // 1. Pendiente -> preparando -> enviado -> entregado.
+        // 2. Cancelar un pendiente: recuperar exactamente su stock.
+        // 3. Repetir la cancelación: error y ninguna reposición adicional.
+        // 4. Intentar cancelar un enviado: error y stock sin cambios.
+        // Retira Pendiente cuando todos los pasos estén implementados.
 
         throw new Pendiente(
             'EJ10: Cambiar estado y reponer stock al cancelar una sola vez.'
