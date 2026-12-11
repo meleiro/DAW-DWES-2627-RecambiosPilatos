@@ -156,9 +156,45 @@ final class PedidoService
         // 4. Producto inactivo o ID inexistente: rechazo sin cambios.
         // Retira la excepción Pendiente cuando implementes todos los pasos.
 
-        throw new Pendiente(
-            'EJ09: Registrar cabecera, líneas y stock en una transacción atómica.'
-        );
+        
+
+        $cliente = entero($cliente);
+
+        if (!$lineas || count($lineas) > 5){
+            throw new ErrorValidacion(['lineas'=>'El pedido tiene que tener entre 1 y 5 líneas']);
+        }
+
+        $agrupadas=[];
+
+        foreach ($lineas as $linea){
+            if(!is_array($linea)){
+                throw new ErrorValidacion(['lineas'=>'Fomato de línea no válido']);
+            }
+            $producto = entero($linea['producto_id'] ?? '');
+            $cantidad = entero($linea['cantidad'] ?? '', 1 ,1000);
+            $agrupadas[$producto] = ($agrupadas[$producto] ?? 0) + $cantidad;
+            if ($agrupadas[$producto] > 1000){
+                throw new ErrorValidacion(['cantidad'=>'Máximo 1000 unidades']);
+            }
+        }
+
+        ksort($agrupadas, SORT_NUMERIC);
+
+        $this->pdo->beginTransaction();
+
+        try{
+
+            $cabecera = $this->pdo->prepare(
+                'INSERT INTO pedidos (cliente_id) VALUES (:cliente) RETURNING id'
+            );
+            $cabecera->execute(['cliente' => $cliente]);
+            
+
+        } catch (Throwable $e){
+            if($this->pdo->inTransaction()){
+                $this->pdo->rollBack();
+            }
+        }
 
         // EJ09:FIN
     }
