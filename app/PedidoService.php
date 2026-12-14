@@ -187,13 +187,128 @@ final class PedidoService
             $cabecera = $this->pdo->prepare(
                 'INSERT INTO pedidos (cliente_id) VALUES (:cliente) RETURNING id'
             );
+
             $cabecera->execute(['cliente' => $cliente]);
             
+            $idGuardado = $cabecera->fetchColumn();
+
+            if ($idGuardado === false){
+                throw new RuntimeException('No se pudo recuperar el ID');
+            }
+
+            $id = (int) $idGuardado;
+
+            $leer = $this->pdo->prepare(
+                'SELECT precio, stock, activo
+                FROM 
+                productos
+                WHERE id = :id
+                FOR UPDATE'
+            );
+
+            $descontar = $this->pdo->prepare(
+                'UPDATE productos
+                SET stock = stock - :cantidad
+                WHERE id = :id
+                    AND stock >= :minimo
+                    AND activo = TRUE'
+            );
+
+            $insertar = $this->pdo->prepare(
+                'INSERT INTO lineas_pedido(
+                  pedido_id,
+                  producto_id,
+                  cantidad,
+                  precio_unitario
+                ) VALUES (
+                  :pedido,
+                  :producto,
+                  :cantidad,
+                  :precio  
+                )'
+            );
+
+            $total = 0;
+
+            foreach ($agrupadas as $producto => $cantidad){
+                $leer->execute([
+                    'id' => $producto
+                ]);
+
+
+                $fila = $leer->fetch();
+
+                $leer->closeCursor();
+
+                if ($fila === false || !booleano($fila['activo'])){
+                    throw new ErrorValidacion([
+                        'producto' => "Producto $producto inexistente o inactivo"
+                    ]);
+                }
+
+                if ((int) $fila['stock'] < $cantidad){
+                    throw new ErrorValidacion([
+                        'stock' => "Stock insuficiente"
+                    ]);
+                }
+
+                $descontar->execute([
+                    'cantidad' => $cantidad,
+                    'id' => $producto,
+                    'minimo' => $cantidad
+                ]);
+
+                if ($descontar->rowCount() !== 1){
+                    throw new ErrorValidacion([
+                        'stock' =>
+                          "Stock insuficiente del producto $producto"
+                    ]);
+                }
+
+                $precio = $fila['precio'];
+
+                $insertar->execute([
+                    'pedido' => $id,
+                    'producto' => $producto,
+                    'cantidad' => $cantidad,
+                    'precio' => $precio
+                ]);
+
+                $total += centimos($precio) * $cantidad;
+
+                if ($total > 999999999999) {
+                    throw new ErrorValidacion ([
+                        'total' => 'El importe supera límete'
+                    ]);
+                }
+
+
+            }
+
+        $actualizar = $this->pdo->prepare('
+                 UPDATE pedidos
+                 SET total = :total
+                 WHERE id = :id');
+
+        $actualizar->execute([
+            'total' => decimal($total),
+            'id' => $id
+        ]);
+
+        $this->pdo->commit();
+
+        return $id;
+
+
+
 
         } catch (Throwable $e){
             if($this->pdo->inTransaction()){
                 $this->pdo->rollBack();
             }
+            // Relanzamos la excepción original para que
+            // el controlador pueda informar al usuario.
+              throw $e;
         }
 
         // EJ09:FIN
