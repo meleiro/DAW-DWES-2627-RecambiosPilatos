@@ -23,10 +23,37 @@ final class InformeRepository
         // TODO EJ11.4: Calcular SUM, GROUP BY y COALESCE.
         // La vista espera: id, nombre, unidades e importe.
 
-        throw new Pendiente(
-            'EJ11: Agregar unidades e importes con LEFT JOIN y GROUP BY.'
-        );
+            $sql = "
+                    SELECT c.id,
+                c.nombre,
+                
+                COALESCE( 
+                    SUM(l.cantidad)
+                    FILTER (WHERE pe.estado <> 'cancelado')
+                    , 0
+                ) AS unidades,
+                
+                COALESCE(
+                    SUM(l.precio_unitario * l.cantidad)
+                    FILTER (WHERE pe.estado <> 'cancelado'),
+                    0
+                ) AS importe
+                
+            FROM categorias c
+            LEFT JOIN productos p
+            ON p.categoria_id = c.id
+            LEFT JOIN lineas_pedido l
+            ON l.producto_id = p.id
+            LEFT JOIN pedidos pe
+                ON pe.id = l.pedido_id
+            GROUP BY c.id, c.nombre
+            ORDER BY c.nombre;
+        ";
 
+        $consulta = $this->pdo->query($sql);
+
+        return $consulta->fetchAll();
+        
         // EJ11:FIN
     }
 }

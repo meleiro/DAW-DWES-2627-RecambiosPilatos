@@ -373,6 +373,8 @@ final class PedidoService
              );   
          }
 
+         $this->pdo->beginTransaction();
+
          try{
 
             $consulta = $this->pdo->prepare(
