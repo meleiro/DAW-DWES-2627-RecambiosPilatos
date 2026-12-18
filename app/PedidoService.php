@@ -364,9 +364,119 @@ final class PedidoService
         // 4. Intentar cancelar un enviado: error y stock sin cambios.
         // Retira Pendiente cuando todos los pasos estén implementados.
 
-        throw new Pendiente(
-            'EJ10: Cambiar estado y reponer stock al cancelar una sola vez.'
-        );
+         $id = entero($id);
+
+         if ( !in_array($nuevo, self::ESTADOS, true)){
+             throw new ErrorValidacion([
+                'estado' => 'Elestado no es válido'
+             ]
+             );   
+         }
+
+         try{
+
+            $consulta = $this->pdo->prepare(
+                'SELECT estado
+                FROM pedidos
+                WHERE id = :id
+                FOR UPDATE'
+            );
+
+            $consulta->execute([
+                'id'=> $id
+            ]);
+
+            $actual = $consulta->fetchColumn();
+
+            $consulta->closeCursor();
+
+            if ($actual === false){
+                throw new ErrorHttp(
+                    404,
+                    'Pedido inexistente'
+                );
+            }
+
+            $siguientes = [
+                'pendiente' => ['preparando', 'cancelado'],
+                'preparando' => ['enviado', 'cancelado'],
+                'enviado' => ['entregado'],
+                'entregado' => [],
+                'cancelado' => [],
+                 ];
+
+            $permitidos = $siguientes[$actual] ?? [];
+
+            if (!in_array($nuevo, $permitidos, true)){
+
+                throw new ErrorValidacion([
+                    'estado' => ' nos se pasar a este estado'
+                ]);
+
+            }
+
+            if ( $nuevo === 'cancelado'){
+
+               $lineas = $this->pdo->prepare(
+                    'SELECT producto_id, SUM(cantidad) AS cantidad
+                    FROM lineas_pedido
+                    WHERE pedido_id = :id
+                    GROUP BY producto_id
+                    ORDER BY producto_id'
+               );
+
+               $lineas ->execute([
+                'id' => $id
+               ]);
+
+               $filas = $lineas->fetchAll();
+
+               $reponer = $this->pdo->prepare(
+                'UPDATE productos
+                SET stock = stock + :cantidad
+                WHERE id = :id'
+               );
+
+               foreach($filas as $fila){
+                   $reponer->execute([
+                        'cantidad' => (int) $fila['cantidad'], 
+                        'id' => (int) $fila['producto_id'], 
+
+                   ]);
+
+                   if ($reponer->rowCount() !== 1){
+                    throw new RuntimeException(' No se pudieron reponer existencias');
+                   }
+               }
+
+
+            }
+
+            $actualizar = $this->pdo->prepare(
+                  'UPDATE pedidos
+                  SET estado = :estado
+                  WHERE id = :id'
+            );
+
+            $actualizar->execute(
+                [
+                    'id' => $id,
+                    'estado' => $nuevo
+                    
+                ]
+            );    
+            $this->pdo->commit();
+         } catch (Throwable $e){
+            if ($this->pdo->inTransaction()){
+                $this->pdo->rollBack();
+            }
+
+            throw $e;
+         }
+
+
+
+
 
         // EJ10:FIN
     }
